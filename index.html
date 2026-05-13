@@ -1,0 +1,1796 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>TutorMap — Smart Search TPHCM v7</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet"/>
+<style>
+/* ══════════════════════════════════════════════
+   DESIGN TOKENS
+══════════════════════════════════════════════ */
+:root {
+  --g:    #00c853; --gd:   #00a040; --gl:   rgba(0,200,83,.09);
+  --b:    #2979ff; --bl:   rgba(41,121,255,.10);
+  --red:  #ff1744; --org:  #ff9100; --pur:  #651fff;
+  --sur:  #ffffff; --bg:   #f7f8fa; --txt:  #18181b;
+  --mut:  #71717a; --bdr:  #e4e4e7; --bdr2: #f0f0f3;
+  --sh:   0 2px 16px rgba(0,0,0,.10);
+  --shb:  0 8px 40px rgba(0,0,0,.16);
+  --r:    14px; --rs: 9px;
+  --sb:   348px; --tb: 62px;
+  --ease: .18s cubic-bezier(.4,0,.2,1);
+  --font: 'Be Vietnam Pro', sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; font-family: var(--font); overflow: hidden; font-size: 14px; color: var(--txt); background: var(--bg); }
+button, input { font-family: var(--font); }
+button { cursor: pointer; }
+
+/* ── Layout ── */
+#app  { position: relative; width: 100vw; height: 100vh; }
+#map  { position: absolute; inset: 0; z-index: 0; }
+
+/* ── Topbar ── */
+#topbar {
+  position: absolute; top: 0; left: 0; right: 0;
+  height: var(--tb); z-index: 1000;
+  display: flex; align-items: center; gap: 12px; padding: 0 16px;
+  background: rgba(255,255,255,.97);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 1px 0 var(--bdr), 0 2px 12px rgba(0,0,0,.07);
+}
+
+.logo { display: flex; align-items: center; gap: 9px; text-decoration: none; flex-shrink: 0; }
+.logo-icon {
+  width: 34px; height: 34px; border-radius: 10px;
+  background: linear-gradient(135deg, var(--gd), var(--g));
+  display: grid; place-items: center; font-size: 17px;
+  box-shadow: 0 2px 8px rgba(0,200,83,.35);
+}
+.logo-name { font-size: 14px; font-weight: 700; color: var(--txt); letter-spacing: -.3px; }
+.logo-tag  { font-size: 10px; color: var(--mut); }
+
+/* ══════════════════════════════════════════════
+   SEARCH BOX — Google Maps style
+══════════════════════════════════════════════ */
+.search-wrap { flex: 1; position: relative; max-width: 580px; }
+
+.search-box {
+  display: flex; align-items: center; gap: 8px;
+  height: 44px; padding: 0 14px 0 16px;
+  background: var(--sur);
+  border: 1.5px solid var(--bdr);
+  border-radius: 22px;
+  transition: border-color var(--ease), box-shadow var(--ease), background var(--ease);
+  position: relative; z-index: 1;
+}
+.search-box:focus-within {
+  border-color: var(--g);
+  box-shadow: 0 0 0 3px rgba(0,200,83,.14);
+}
+.search-box.has-value { border-color: transparent; box-shadow: var(--sh); }
+
+.ico-search { color: var(--mut); flex-shrink: 0; transition: color var(--ease); }
+.search-box:focus-within .ico-search { color: var(--g); }
+
+#searchInput {
+  flex: 1; border: none; outline: none;
+  font-size: 14px; color: var(--txt); background: transparent;
+  font-family: var(--font); font-weight: 400;
+}
+#searchInput::placeholder { color: #a1a1aa; }
+
+/* Spinner */
+.spin-sm {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--bdr); border-top-color: var(--g);
+  animation: spin .65s linear infinite; display: none; flex-shrink: 0;
+}
+.spin-sm.on { display: block; }
+
+/* Clear button */
+#btnClear {
+  display: none; background: none; border: none;
+  color: var(--mut); font-size: 16px; padding: 4px 0 4px 4px;
+  transition: color var(--ease); flex-shrink: 0; line-height: 1;
+}
+#btnClear:hover { color: var(--red); }
+
+/* Voice button */
+#btnVoice {
+  background: none; border: none;
+  color: var(--mut); font-size: 16px; padding: 4px;
+  transition: color var(--ease); flex-shrink: 0;
+}
+#btnVoice:hover { color: var(--b); }
+#btnVoice.listening { color: var(--red); animation: pulse-icon 1s infinite; }
+@keyframes pulse-icon { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+
+/* ══════════════════════════════════════════════
+   DROPDOWN — Google Maps style
+══════════════════════════════════════════════ */
+#suggestions {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0;
+  background: var(--sur);
+  border: 1px solid var(--bdr);
+  border-radius: var(--r);
+  box-shadow: var(--shb);
+  z-index: 2000; display: none;
+  overflow: hidden; max-height: 520px; overflow-y: auto;
+  animation: ddIn .15s var(--ease);
+}
+@keyframes ddIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+#suggestions::-webkit-scrollbar { width: 4px; }
+#suggestions::-webkit-scrollbar-thumb { background: var(--bdr); border-radius: 4px; }
+
+/* Section header */
+.sug-section { padding: 4px 0; }
+.sug-section + .sug-section { border-top: 1px solid var(--bdr2); }
+.sug-label {
+  font-size: 10px; font-weight: 700; color: var(--mut);
+  letter-spacing: .08em; text-transform: uppercase;
+  padding: 8px 14px 4px;
+  display: flex; justify-content: space-between; align-items: center;
+}
+
+/* Suggestion item */
+.sug-item {
+  display: flex; align-items: flex-start; gap: 11px;
+  padding: 9px 14px; cursor: pointer;
+  transition: background var(--ease);
+  user-select: none; outline: none;
+}
+.sug-item:hover, .sug-item.kbd-focus { background: var(--gl); }
+.sug-item:active { background: rgba(0,200,83,.15); }
+
+/* Icon */
+.sug-ico {
+  width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center;
+  flex-shrink: 0; font-size: 15px; margin-top: 1px;
+}
+.sug-ico.type-street   { background: #E3F2FD; color: #1565C0; }
+.sug-ico.type-ward     { background: #FFF8E1; color: #E65100; }
+.sug-ico.type-house    { background: #F3E5F5; color: #6A1B9A; }
+.sug-ico.type-landmark { background: #E8F5E9; color: #2E7D32; }
+.sug-ico.type-school   { background: #E3F2FD; color: #0277BD; }
+.sug-ico.type-hospital { background: #FFEBEE; color: #C62828; }
+.sug-ico.type-history  { background: #f5f5f5; color: #888; }
+.sug-ico.type-near     { background: var(--gl); color: var(--gd); }
+.sug-ico.type-tutor    { background: linear-gradient(135deg,#E8F5E9,#E3F2FD); color: var(--g); }
+
+/* Body */
+.sug-body { flex: 1; min-width: 0; }
+.sug-main {
+  font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--txt);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sug-main mark { background: none; color: var(--g); font-weight: 700; }
+.sug-sub {
+  font-size: 11px; color: var(--mut); margin-top: 2px; line-height: 1.4;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Right meta */
+.sug-right { text-align: right; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.sug-badge {
+  font-size: 9px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .04em; padding: 2px 6px; border-radius: 4px;
+}
+.badge-street   { background: #E3F2FD; color: #1565C0; }
+.badge-ward     { background: #FFF8E1; color: #E65100; }
+.badge-house    { background: #F3E5F5; color: #6A1B9A; }
+.badge-landmark { background: #E8F5E9; color: #2E7D32; }
+.badge-school   { background: #E3F2FD; color: #0277BD; }
+.badge-hospital { background: #FFEBEE; color: #C62828; }
+.badge-tutor    { background: var(--gl); color: var(--gd); }
+.sug-dist { font-size: 10px; color: var(--mut); font-variant-numeric: tabular-nums; }
+
+/* Score bar */
+.score-bar { width: 28px; height: 2px; background: var(--bdr); border-radius: 2px; overflow: hidden; }
+.score-fill { height: 100%; border-radius: 2px; background: var(--g); }
+
+/* Hint footer */
+.sug-hint {
+  padding: 7px 14px 9px;
+  font-size: 11px; color: var(--mut); line-height: 1.55;
+  background: var(--bg); border-top: 1px solid var(--bdr2);
+}
+.sug-hint b { color: var(--txt); }
+.sug-kbd { display: inline-flex; gap: 8px; margin-top: 4px; }
+.sug-kbd kbd {
+  background: var(--sur); border: 1px solid var(--bdr);
+  border-radius: 3px; padding: 1px 5px;
+  font-size: 10px; color: var(--mut); font-family: var(--font);
+}
+
+/* Intent chip row */
+.intent-row {
+  display: flex; gap: 6px; flex-wrap: wrap;
+  padding: 8px 14px 4px;
+}
+.intent-chip {
+  display: flex; align-items: center; gap: 4px;
+  padding: 4px 10px; border-radius: 16px;
+  background: var(--bg); border: 1px solid var(--bdr);
+  font-size: 11px; font-weight: 500; color: var(--mut);
+  cursor: pointer; transition: all var(--ease);
+}
+.intent-chip:hover { background: var(--gl); border-color: var(--g); color: var(--gd); }
+
+/* Skeleton */
+.skel-item {
+  display: flex; align-items: center; gap: 11px;
+  padding: 10px 14px;
+}
+.skel-circle {
+  width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+  background: linear-gradient(90deg,#f0f0f0 25%,#e6e6e6 50%,#f0f0f0 75%);
+  background-size: 200% 100%; animation: shimmer 1.4s infinite;
+}
+.skel-lines { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.skel-line {
+  height: 10px; border-radius: 5px;
+  background: linear-gradient(90deg,#f0f0f0 25%,#e6e6e6 50%,#f0f0f0 75%);
+  background-size: 200% 100%; animation: shimmer 1.4s infinite;
+}
+.skel-line.short { width: 60%; }
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+/* ── Topbar Right ── */
+.topbar-right { display: flex; gap: 8px; flex-shrink: 0; }
+.btn-circle {
+  width: 38px; height: 38px; border-radius: 50%;
+  border: 1.5px solid var(--bdr); background: var(--sur);
+  display: grid; place-items: center; font-size: 17px; color: var(--mut);
+  transition: all var(--ease);
+}
+.btn-circle:hover { background: var(--gl); border-color: var(--g); color: var(--gd); }
+.btn-circle.active { background: var(--g); border-color: var(--g); color: #fff; }
+
+/* ── Sidebar ── */
+#sidebar {
+  position: absolute; top: var(--tb); left: 0; bottom: 0;
+  width: var(--sb); z-index: 900;
+  display: flex; flex-direction: column;
+  background: var(--sur);
+  box-shadow: 2px 0 16px rgba(0,0,0,.07);
+  transition: transform var(--ease);
+}
+#sidebar.collapsed { transform: translateX(calc(-1 * var(--sb))); }
+.sb-toggle {
+  position: absolute; top: 50%; right: -26px; transform: translateY(-50%);
+  width: 22px; height: 50px;
+  background: var(--sur); border: 1px solid var(--bdr); border-left: none;
+  border-radius: 0 8px 8px 0;
+  display: grid; place-items: center; cursor: pointer;
+  font-size: 12px; color: var(--mut); box-shadow: 2px 0 8px rgba(0,0,0,.06);
+}
+.sb-head   { padding: 13px 16px 10px; border-bottom: 1px solid var(--bdr); flex-shrink: 0; }
+.sb-title  { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+.badge     { background: var(--g); color: #fff; font-size: 11px; font-weight: 600; border-radius: 20px; padding: 2px 9px; }
+.chips     { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 500;
+  border: 1.5px solid var(--bdr); background: transparent; color: var(--mut);
+  transition: all var(--ease);
+}
+.chip:hover, .chip.on { background: var(--g); border-color: var(--g); color: #fff; }
+.sb-sort {
+  padding: 8px 16px; border-bottom: 1px solid var(--bdr);
+  display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mut); flex-shrink: 0;
+}
+.sb-sort span { flex: 1; }
+#sortSel {
+  border: 1.5px solid var(--bdr); border-radius: var(--rs);
+  padding: 4px 8px; font-size: 12px; color: var(--txt); background: var(--sur); outline: none;
+}
+#tutorList { flex: 1; overflow-y: auto; padding: 8px; }
+#tutorList::-webkit-scrollbar { width: 4px; }
+#tutorList::-webkit-scrollbar-thumb { background: var(--bdr); border-radius: 4px; }
+
+.t-card {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 12px; border-radius: var(--r);
+  border: 1.5px solid transparent; cursor: pointer;
+  transition: all var(--ease); margin-bottom: 4px;
+}
+.t-card:hover  { background: var(--gl); border-color: rgba(0,200,83,.2); transform: translateX(2px); }
+.t-card.active { background: var(--gl); border-color: var(--g); }
+.t-av {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+  background: linear-gradient(135deg, var(--g), var(--gd));
+  display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff;
+  box-shadow: 0 2px 6px rgba(0,200,83,.3);
+}
+.t-info { flex: 1; min-width: 0; }
+.t-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-subj { font-size: 11px; color: var(--mut); margin-top: 2px; }
+.t-tag  { display: inline-block; background: var(--bl); color: var(--b); font-size: 10px; font-weight: 600; border-radius: 4px; padding: 1px 5px; margin-top: 3px; }
+.t-right { text-align: right; flex-shrink: 0; }
+.t-dist { font-size: 13px; font-weight: 700; color: var(--g); }
+.t-time { font-size: 10px; color: var(--mut); margin-top: 2px; }
+.btn-rsm {
+  display: none; margin-top: 4px; padding: 3px 8px; border-radius: 6px;
+  background: var(--g); color: #fff; font-size: 10px; font-weight: 600; border: none;
+}
+.t-card.active .btn-rsm { display: block; }
+.btn-rsm:hover { background: var(--gd); }
+
+/* ── Route Panel ── */
+#routePanel {
+  position: absolute; bottom: 20px;
+  left: calc(var(--sb) + 12px); right: 12px;
+  z-index: 900; background: var(--sur);
+  border-radius: var(--r); box-shadow: var(--shb);
+  display: none; flex-direction: column; overflow: hidden;
+  animation: slideUp .25s var(--ease);
+}
+#routePanel.show { display: flex; }
+@keyframes slideUp { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+.rp-top    { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--bdr); }
+.rp-av     { width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(135deg,var(--g),var(--gd)); display: grid; place-items: center; font-size: 14px; font-weight: 700; color: #fff; flex-shrink: 0; }
+.rp-info   { flex: 1; min-width: 0; }
+.rp-name   { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-subj   { font-size: 11px; color: var(--mut); margin-top: 2px; }
+#btnCloseRoute {
+  background: none; border: 1.5px solid var(--bdr); border-radius: 50%;
+  width: 30px; height: 30px; display: grid; place-items: center;
+  font-size: 16px; color: var(--mut); transition: all var(--ease); flex-shrink: 0;
+}
+#btnCloseRoute:hover { background: var(--red); border-color: var(--red); color: #fff; }
+.rp-stats  { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--bdr); }
+.rp-stat   { text-align: center; padding: 10px 8px; border-right: 1px solid var(--bdr); }
+.rp-stat:last-child { border-right: none; }
+.rp-val    { font-size: 18px; font-weight: 700; color: var(--g); }
+.rp-lbl    { font-size: 10px; color: var(--mut); margin-top: 2px; }
+
+/* ── Map popups ── */
+.leaflet-popup-content-wrapper { border-radius: var(--r) !important; box-shadow: var(--shb) !important; padding: 0 !important; overflow: hidden; border: none !important; }
+.leaflet-popup-content { margin: 0 !important; width: auto !important; }
+.leaflet-popup-tip-container { display: none; }
+.leaflet-popup-close-button { top: 8px !important; right: 8px !important; z-index: 1; }
+.pop { min-width: 230px; padding: 16px; font-family: var(--font); color: var(--txt); }
+.pop-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.pop-av   { width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg,var(--g),var(--gd)); display: grid; place-items: center; font-size: 16px; font-weight: 700; color: #fff; flex-shrink: 0; }
+.pop-name { font-size: 14px; font-weight: 700; line-height: 1.3; }
+.pop-subj { font-size: 11px; color: var(--mut); margin-top: 2px; }
+.pop-rows { margin-bottom: 10px; }
+.pop-row  { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--bdr); font-size: 12px; }
+.pop-row:last-child { border-bottom: none; }
+.pop-row .lbl { color: var(--mut); }
+.pop-row .val { font-weight: 600; }
+.pop-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.pop-stat  { background: var(--bg); border-radius: var(--rs); padding: 7px 8px; text-align: center; }
+.pop-val   { font-size: 15px; font-weight: 700; color: var(--g); }
+.pop-lbl   { font-size: 10px; color: var(--mut); margin-top: 2px; }
+.pop-btns  { display: flex; gap: 8px; }
+.btn-pop   { flex: 1; padding: 8px; border-radius: var(--rs); border: none; font-size: 12px; font-weight: 600; color: #fff; cursor: pointer; transition: opacity var(--ease); }
+.btn-pop:hover { opacity: .85; }
+.btn-pop.p { background: var(--g); }
+.btn-pop.s { background: var(--b); }
+
+/* ── Misc ── */
+#btnLocate {
+  position: absolute; bottom: 80px; right: 16px; z-index: 900;
+  width: 42px; height: 42px; border-radius: 50%;
+  background: var(--sur); border: 1.5px solid var(--bdr);
+  box-shadow: var(--sh); display: grid; place-items: center;
+  font-size: 20px; color: var(--b); transition: all var(--ease);
+}
+#btnLocate:hover { background: var(--b); color: #fff; border-color: var(--b); }
+
+#toast {
+  position: absolute; bottom: 80px; left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  z-index: 3000; background: #18181b; color: #fff;
+  padding: 10px 20px; border-radius: 24px;
+  font-size: 13px; font-weight: 500; pointer-events: none;
+  opacity: 0; transition: all var(--ease); white-space: nowrap; max-width: 90vw;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+#loading {
+  position: absolute; inset: 0; z-index: 5000;
+  background: rgba(255,255,255,.92); display: grid; place-items: center; backdrop-filter: blur(4px);
+}
+.spin { width: 44px; height: 44px; border-radius: 50%; border: 4px solid var(--bdr); border-top-color: var(--g); animation: spin .8s linear infinite; }
+.load-txt { margin-top: 14px; font-size: 13px; color: var(--mut); font-weight: 500; text-align: center; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.m-pin { width: 30px; height: 30px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); transition: transform .15s; }
+.m-wrap:hover .m-pin { transform: rotate(-45deg) scale(1.18); }
+.m-wrap.sel .m-pin   { transform: rotate(-45deg) scale(1.25) !important; }
+.tp { background: var(--g); } .cp { background: var(--b); } .m-wrap.sel .tp { background: var(--org); }
+.cl-icon { width: 36px; height: 36px; border-radius: 50%; background: var(--g); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.2); font-family: var(--font); }
+@keyframes pulseR { 0%,100% { transform: scale(1); opacity: .7; } 50% { transform: scale(2); opacity: 0; } }
+.class-pulse::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; background: rgba(41,121,255,.22); animation: pulseR 2s infinite; }
+.class-pulse { position: relative; }
+
+.t-skel { height: 62px; border-radius: var(--r); margin-bottom: 4px; background: linear-gradient(90deg,#f0f0f0 25%,#e8e8e8 50%,#f0f0f0 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
+
+#btnMob { display: none; position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 1000; background: var(--g); color: #fff; border: none; border-radius: 24px; padding: 10px 24px; font-size: 13px; font-weight: 600; box-shadow: var(--sh); gap: 6px; align-items: center; }
+
+@media (max-width: 768px) {
+  :root { --sb: 100vw; --tb: 58px; }
+  #sidebar { top: auto; bottom: 0; height: 56vh; width: 100%; border-radius: 18px 18px 0 0; transform: translateY(100%); }
+  #sidebar.open { transform: translateY(0); }
+  .sb-toggle { display: none; }
+  #routePanel { left: 12px; bottom: calc(56vh + 12px); }
+  #btnLocate  { bottom: calc(56vh + 12px); right: 12px; }
+  #btnMob { display: flex !important; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+
+  <header id="topbar">
+    <a class="logo" href="#">
+      <div class="logo-icon">🗺️</div>
+      <div><div class="logo-name">TutorMap</div><div class="logo-tag">TPHCM — Smart Search v7</div></div>
+    </a>
+
+    <div class="search-wrap">
+      <div class="search-box" id="searchBox">
+        <svg class="ico-search" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="searchInput" type="text"
+          placeholder="Tìm đường, phường, trường, bệnh viện, địa điểm…"
+          autocomplete="off" spellcheck="false" aria-label="Tìm kiếm địa chỉ"/>
+        <div class="spin-sm" id="searchSpinner"></div>
+        <button id="btnVoice" title="Tìm bằng giọng nói">🎙️</button>
+        <button id="btnClear" title="Xóa">✕</button>
+      </div>
+      <div id="suggestions" role="listbox"></div>
+    </div>
+
+    <div class="topbar-right">
+      <button class="btn-circle" id="btnLocate" title="Vị trí của tôi">📍</button>
+      <button class="btn-circle" id="btnEdit"    title="Kéo marker">✏️</button>
+      <button class="btn-circle" id="btnRefresh" title="Tải lại">🔄</button>
+    </div>
+  </header>
+
+  <aside id="sidebar">
+    <button class="sb-toggle" id="sbToggle">‹</button>
+    <div class="sb-head">
+      <div class="sb-title"><span>Danh sách gia sư</span><span class="badge" id="countBadge">0</span></div>
+      <div class="chips" id="chipWrap"><button class="chip on" data-s="all">Tất cả</button></div>
+    </div>
+    <div class="sb-sort">
+      <span>Sắp xếp</span>
+      <select id="sortSel">
+        <option value="default">Mặc định</option>
+        <option value="dist">Gần nhất</option>
+        <option value="name">Tên A→Z</option>
+      </select>
+    </div>
+    <div id="tutorList"></div>
+  </aside>
+
+  <div id="routePanel">
+    <div class="rp-top">
+      <div class="rp-av" id="rpAv">?</div>
+      <div class="rp-info"><div class="rp-name" id="rpName">—</div><div class="rp-subj" id="rpSubj"></div></div>
+      <button id="btnCloseRoute">✕</button>
+    </div>
+    <div class="rp-stats">
+      <div class="rp-stat"><div class="rp-val" id="rpDist">—</div><div class="rp-lbl">Khoảng cách</div></div>
+      <div class="rp-stat"><div class="rp-val" id="rpTime">—</div><div class="rp-lbl">Thời gian đi</div></div>
+    </div>
+  </div>
+
+  <button id="btnMob">📋 Danh sách gia sư</button>
+  <div id="toast"></div>
+  <div id="loading"><div style="text-align:center"><div class="spin"></div><div class="load-txt" id="loadTxt">Đang tải…</div></div></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+/* ═══════════════════════════════════════════════════════════════════
+   TUTORMAP SMART SEARCH ENGINE v7 — TPHCM EDITION
+   
+   KIẾN TRÚC:
+   ┌─────────────────────────────────────────────────┐
+   │  Input → Normalizer → Intent Detector           │
+   │       ↓                                         │
+   │  [L1] Landmark/School/Hospital DB (instant)     │
+   │  [L2] Trie prefix match (< 1ms)                 │
+   │  [L3] Inverted index token match (< 2ms)        │
+   │  [L4] Levenshtein fuzzy (typo tolerance)        │
+   │       ↓                                         │
+   │  Nominatim OSM API (biết HẾT đường TPHCM)      │
+   │       ↓                                         │
+   │  Ranking Engine (score formula)                 │
+   │       ↓                                         │
+   │  LRU Cache → Render                             │
+   └─────────────────────────────────────────────────┘
+   
+   Nominatim = giải pháp "học hết" TPHCM:
+   - 3000+ đường, tất cả phường/quận, trường, BV
+   - Không cần maintain database tĩnh
+   - Tìm kiếm thật sự như Google Maps
+═══════════════════════════════════════════════════════════════════ */
+
+// ── Config ──────────────────────────────────────────────────────────
+const CFG = {
+  CSV_URL:    "https://docs.google.com/spreadsheets/d/e/2PACX-1vSlme3uuLIsQM0gadgkE3zRnviTSjXjQUaMEnlTd1qMNGemZZ0JuzGwsyhx0zn84RP_USkbKmGvDVAa/pub?gid=0&single=true&output=csv",
+  CENTER:     [10.7769, 106.7009],
+  ZOOM:       13,
+  OSRM:       "https://router.project-osrm.org/route/v1/driving",
+  NOM:        "https://nominatim.openstreetmap.org/search",
+  NOM_DELAY:  300,     // ms chờ trước khi gọi Nominatim
+  DEBOUNCE:   150,     // ms debounce input
+  HIST_KEY:   "tm_hist_v7",
+  BEHAV_KEY:  "tm_beh_v7",
+  CACHE_MAX:  300,     // max LRU entries
+  MAX_HIST:   12,
+  HCM_BBOX:   "106.3,10.2,107.2,11.4",  // bounding box TPHCM
+};
+
+// ── State ────────────────────────────────────────────────────────────
+const S = {
+  tutors: [], filtered: [], cols: {},
+  classLoc: null, activeId: null,
+  routeLayer: null, routeDeco: null,
+  markerMap: {}, editMode: false,
+  behavior: {},   // key → click count
+  lastQuery: "",
+  nominatimTimer: null,
+};
+
+// ── DOM ──────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const D = {
+  inp: $("searchInput"), sugg: $("suggestions"), box: $("searchBox"),
+  spinner: $("searchSpinner"), btnClear: $("btnClear"), btnVoice: $("btnVoice"),
+  tutorList: $("tutorList"), countBadge: $("countBadge"),
+  sortSel: $("sortSel"), routePanel: $("routePanel"),
+  rpDist: $("rpDist"), rpTime: $("rpTime"),
+  rpName: $("rpName"), rpSubj: $("rpSubj"), rpAv: $("rpAv"),
+  btnCloseRoute: $("btnCloseRoute"), btnLocate: $("btnLocate"),
+  btnEdit: $("btnEdit"), btnRefresh: $("btnRefresh"),
+  sidebar: $("sidebar"), sbToggle: $("sbToggle"),
+  btnMob: $("btnMob"), toast: $("toast"),
+  loading: $("loading"), loadTxt: $("loadTxt"),
+  chipWrap: $("chipWrap"),
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 1 — NORMALIZER & TOKENIZER
+═══════════════════════════════════════════════════════════════════ */
+
+// Xóa dấu tiếng Việt
+function noDia(s) {
+  return String(s).normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase().trim();
+}
+
+// Key chuẩn cho index
+function toKey(s) {
+  return noDia(s).replace(/\s+/g, "").replace(/[^a-z0-9\/\-]/g, "");
+}
+
+// Token array
+function tokenize(s) {
+  return noDia(s)
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/).filter(w => w.length > 0);
+}
+
+/* ── Từ điển viết tắt / alias ────────────────────────────────────── */
+const ABBR = {
+  // Quận/Huyện
+  "q1":"quan 1","q2":"quan 2","q3":"quan 3","q4":"quan 4","q5":"quan 5",
+  "q6":"quan 6","q7":"quan 7","q8":"quan 8","q9":"quan 9",
+  "q10":"quan 10","q11":"quan 11","q12":"quan 12",
+  "bt":"binh thanh","gv":"go vap","pn":"phu nhuan",
+  "tb":"tan binh","tp":"tan phu","btan":"binh tan",
+  "td":"thu duc","tptd":"thanh pho thu duc",
+  "hcm":"ho chi minh","tphcm":"ho chi minh","sg":"sai gon","sgn":"sai gon",
+  // Phường
+  "p1":"phuong 1","p2":"phuong 2","p3":"phuong 3","p4":"phuong 4",
+  "p5":"phuong 5","p6":"phuong 6","p7":"phuong 7","p8":"phuong 8",
+  "p9":"phuong 9","p10":"phuong 10","p11":"phuong 11","p12":"phuong 12",
+  "p13":"phuong 13","p14":"phuong 14","p15":"phuong 15","p16":"phuong 16",
+  "p17":"phuong 17","p18":"phuong 18","p19":"phuong 19","p20":"phuong 20",
+  "p21":"phuong 21","p22":"phuong 22","p23":"phuong 23","p24":"phuong 24",
+  "p25":"phuong 25","p26":"phuong 26","p27":"phuong 27","p28":"phuong 28",
+  // Đường tắt
+  "pvd":"pham van dong","nvl":"nguyen van linh","htp":"huynh tan phat",
+  "ntmk":"nguyen thi minh khai","cmtt":"cach mang thang tam",
+  "dbp":"dien bien phu","hbt":"hai ba trung","nkkn":"nam ky khoi nghia",
+  "nvc":"nguyen van cu","txs":"tran xuan soan","lhp":"le hong phong",
+  "tc":"truong chinh","3/2":"ba thang hai","3-2":"ba thang hai",
+  "pvt":"phan van tri","dbl":"dinh bo linh","xlhn":"xa lo ha noi",
+  "lvv":"le van viet","vvn":"vo van ngan","kvc":"kha van can",
+  // Địa điểm
+  "bv":"benh vien","dh":"dai hoc","th":"tieu hoc","thpt":"trung hoc pho thong",
+  "thcs":"trung hoc co so","ttm":"trung tam","ch":"cho",
+  "kdc":"khu dan cu","kcn":"khu cong nghiep",
+};
+
+// Synonym mở rộng (cùng nghĩa)
+const SYNONYMS = {
+  "benh vien": ["hospital","bv","bệnh viện"],
+  "truong hoc": ["school","truong"],
+  "cho":        ["market","cho"],
+  "cong vien":  ["park","cong vien"],
+  "dai hoc":    ["university","dh","dai hoc"],
+};
+
+function expandAbbr(raw) {
+  const tokens = noDia(raw).split(/[\s,\/]+/);
+  const expanded = tokens.map(t => ABBR[t] !== undefined ? ABBR[t] : t).filter(Boolean);
+  return expanded.join(" ");
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 2 — LOCAL LANDMARK DATABASE
+   
+   Giải pháp "học" TPHCM: Nominatim xử lý đường phố,
+   local DB chỉ cần: landmark nổi tiếng + địa điểm đặc thù gia sư
+═══════════════════════════════════════════════════════════════════ */
+
+// Danh sách landmark, trường, BV nổi tiếng TPHCM với tọa độ chính xác
+// Format: { name, aliases[], type, district, lat, lng, pop }
+const LANDMARKS = [
+  // ── Đại học ──
+  {name:"Đại học Bách Khoa TPHCM",     aliases:["bach khoa","bk","hcmut","dh bach khoa"],           type:"school",   district:"Quận 10",          lat:10.7722,lng:106.6580,pop:95},
+  {name:"Đại học Khoa học Tự nhiên",   aliases:["khtn","khoa hoc tu nhien","dai hoc khtn"],          type:"school",   district:"Quận 5",           lat:10.7627,lng:106.6823,pop:88},
+  {name:"Đại học Sư phạm TPHCM",       aliases:["su pham","dhsp","dai hoc su pham"],                 type:"school",   district:"Quận 5",           lat:10.7627,lng:106.6800,pop:88},
+  {name:"Đại học Kinh tế TPHCM",       aliases:["uel","ueh","kinh te","dai hoc kinh te"],            type:"school",   district:"Quận 3",           lat:10.7759,lng:106.6979,pop:86},
+  {name:"Đại học Tôn Đức Thắng",       aliases:["tdt","ton duc thang"],                              type:"school",   district:"Quận 7",           lat:10.7285,lng:106.6980,pop:84},
+  {name:"Đại học FPT TPHCM",           aliases:["fpt","fpt hcm","dai hoc fpt"],                      type:"school",   district:"Quận 9",           lat:10.8411,lng:106.8098,pop:82},
+  {name:"Đại học Văn Lang",            aliases:["van lang","vlu","dai hoc van lang"],                 type:"school",   district:"Bình Thạnh",       lat:10.8000,lng:106.6961,pop:78},
+  {name:"Đại học Hoa Sen",             aliases:["hoa sen","hsu","dai hoc hoa sen"],                   type:"school",   district:"Quận 3",           lat:10.7736,lng:106.6936,pop:76},
+  {name:"Đại học RMIT",                aliases:["rmit","dai hoc rmit"],                               type:"school",   district:"Quận 7",           lat:10.7295,lng:106.7223,pop:80},
+  {name:"Đại học Nguyễn Tất Thành",    aliases:["nguyen tat thanh","ntt","dai hoc ntt"],              type:"school",   district:"Quận 4",           lat:10.7574,lng:106.7013,pop:74},
+  {name:"Đại học Công nghệ TPHCM",     aliases:["hutech","cong nghe","dai hoc cong nghe"],            type:"school",   district:"Bình Thạnh",       lat:10.8045,lng:106.7179,pop:76},
+  {name:"Đại học Mở TPHCM",            aliases:["ou","mo","dai hoc mo"],                              type:"school",   district:"Quận 3",           lat:10.7743,lng:106.6910,pop:74},
+  {name:"Học viện Hàng không",         aliases:["hang khong","vaa","hvhk"],                           type:"school",   district:"Tân Bình",         lat:10.8014,lng:106.6522,pop:70},
+  {name:"Đại học Giao thông Vận tải",  aliases:["gtvt","utc","giao thong van tai"],                   type:"school",   district:"Bình Thạnh",       lat:10.8178,lng:106.7166,pop:70},
+  {name:"Đại học Luật TPHCM",          aliases:["luat","hcmulaw","dai hoc luat"],                     type:"school",   district:"Quận 3",           lat:10.7737,lng:106.6948,pop:72},
+  // ── THPT nổi tiếng ──
+  {name:"THPT Lê Hồng Phong",          aliases:["le hong phong","thpt lhp","lhp"],                    type:"school",   district:"Quận 5",           lat:10.7540,lng:106.6696,pop:90},
+  {name:"THPT Nguyễn Thị Minh Khai",   aliases:["ntmk","nguyen thi minh khai thpt"],                  type:"school",   district:"Quận 3",           lat:10.7790,lng:106.6849,pop:88},
+  {name:"THPT Gia Định",               aliases:["gia dinh","thpt gia dinh"],                          type:"school",   district:"Bình Thạnh",       lat:10.8064,lng:106.7010,pop:85},
+  {name:"THPT Trần Đại Nghĩa",         aliases:["tran dai nghia","tdn"],                              type:"school",   district:"Quận 1",           lat:10.7712,lng:106.6953,pop:86},
+  {name:"THPT Nguyễn Hữu Cầu",         aliases:["nguyen huu cau","nhc hm"],                           type:"school",   district:"Hóc Môn",          lat:10.8910,lng:106.5950,pop:70},
+  {name:"THPT Bình Phú",               aliases:["binh phu"],                                          type:"school",   district:"Quận 6",           lat:10.7465,lng:106.6370,pop:68},
+  // ── Bệnh viện ──
+  {name:"Bệnh viện Chợ Rẫy",           aliases:["cho ray","choray","bv cho ray"],                     type:"hospital", district:"Quận 5",           lat:10.7537,lng:106.6589,pop:95},
+  {name:"Bệnh viện 115",               aliases:["115","bv 115","benh vien 115"],                      type:"hospital", district:"Quận 10",          lat:10.7712,lng:106.6571,pop:88},
+  {name:"Bệnh viện Nhân dân Gia Định", aliases:["gia dinh","nhan dan gia dinh","bvgd"],               type:"hospital", district:"Bình Thạnh",       lat:10.8145,lng:106.7114,pop:86},
+  {name:"Bệnh viện Từ Dũ",             aliases:["tu du","bv tu du"],                                  type:"hospital", district:"Quận 1",           lat:10.7719,lng:106.6918,pop:90},
+  {name:"Bệnh viện Nhi Đồng 1",        aliases:["nhi dong 1","nd1","bv nhi dong 1"],                  type:"hospital", district:"Quận 10",          lat:10.7712,lng:106.6607,pop:88},
+  {name:"Bệnh viện Nhi Đồng 2",        aliases:["nhi dong 2","nd2","bv nhi dong 2"],                  type:"hospital", district:"Quận 1",           lat:10.7830,lng:106.6975,pop:86},
+  {name:"Bệnh viện Đại học Y Dược",    aliases:["yhoc","y duoc","bv y duoc","ump"],                   type:"hospital", district:"Quận 5",           lat:10.7565,lng:106.6618,pop:84},
+  {name:"Bệnh viện Thống Nhất",        aliases:["thong nhat","bv thong nhat"],                        type:"hospital", district:"Tân Bình",         lat:10.7979,lng:106.6596,pop:80},
+  {name:"Bệnh viện Quận 2",            aliases:["bv quan 2","bv q2"],                                 type:"hospital", district:"TP Thủ Đức",        lat:10.7906,lng:106.7381,pop:72},
+  {name:"Bệnh viện Quân Đội 175",      aliases:["175","bv 175","quan doi 175"],                       type:"hospital", district:"Gò Vấp",           lat:10.8282,lng:106.6855,pop:76},
+  // ── Địa điểm / Shopping ──
+  {name:"Vincom Center Bà Triệu",      aliases:["vincom","vincom ba trieu","vc"],                      type:"landmark", district:"Quận 1",           lat:10.7800,lng:106.7000,pop:92},
+  {name:"Vincom Thủ Đức",              aliases:["vincom thu duc","vincom td"],                         type:"landmark", district:"TP Thủ Đức",        lat:10.8531,lng:106.7602,pop:85},
+  {name:"Vincom Quang Trung",          aliases:["vincom qt","vincom go vap"],                          type:"landmark", district:"Gò Vấp",           lat:10.8388,lng:106.6577,pop:84},
+  {name:"Aeon Mall Tân Phú",           aliases:["aeon tan phu","aeon tp"],                             type:"landmark", district:"Tân Phú",          lat:10.7904,lng:106.6266,pop:88},
+  {name:"Aeon Mall Bình Tân",          aliases:["aeon binh tan","aeon bt"],                            type:"landmark", district:"Bình Tân",         lat:10.7455,lng:106.5965,pop:86},
+  {name:"Lotte Mart Quận 7",           aliases:["lotte","lotte mart q7","lotte q7"],                   type:"landmark", district:"Quận 7",           lat:10.7327,lng:106.7198,pop:84},
+  {name:"SC VivoCity",                 aliases:["vivocity","vivo","sc vivo"],                          type:"landmark", district:"Quận 7",           lat:10.7292,lng:106.7190,pop:82},
+  {name:"The Crescent Mall",           aliases:["crescent","crescent mall","phu my hung mall"],        type:"landmark", district:"Quận 7",           lat:10.7240,lng:106.7190,pop:80},
+  {name:"Parkson Hùng Vương",          aliases:["parkson","parkson hung vuong"],                       type:"landmark", district:"Quận 5",           lat:10.7526,lng:106.6605,pop:76},
+  {name:"Chợ Bến Thành",              aliases:["ben thanh","cho ben thanh","benthanhmarket"],          type:"landmark", district:"Quận 1",           lat:10.7722,lng:106.6981,pop:95},
+  {name:"Chợ Bình Tây",               aliases:["binh tay","cho binh tay","cholon"],                   type:"landmark", district:"Quận 6",           lat:10.7480,lng:106.6485,pop:88},
+  {name:"Phú Mỹ Hưng",                aliases:["phu my hung","pmh","pmy hung"],                       type:"landmark", district:"Quận 7",           lat:10.7250,lng:106.7000,pop:90},
+  {name:"Thảo Điền",                  aliases:["thao dien"],                                          type:"landmark", district:"TP Thủ Đức",        lat:10.7993,lng:106.7462,pop:85},
+  // ── Địa danh / Công viên ──
+  {name:"Công viên Gia Định",          aliases:["cong vien gia dinh","cvgd"],                          type:"landmark", district:"Gò Vấp",           lat:10.8134,lng:106.6979,pop:82},
+  {name:"Dinh Thống Nhất",             aliases:["dinh thong nhat","reunification palace"],             type:"landmark", district:"Quận 1",           lat:10.7769,lng:106.6959,pop:90},
+  {name:"Nhà thờ Đức Bà",             aliases:["duc ba","nha tho duc ba","notre dame"],               type:"landmark", district:"Quận 1",           lat:10.7800,lng:106.6993,pop:92},
+  {name:"Bưu điện Trung tâm",          aliases:["buu dien","post office","buu dien tp"],               type:"landmark", district:"Quận 1",           lat:10.7796,lng:106.6996,pop:88},
+  {name:"Phố đi bộ Nguyễn Huệ",       aliases:["nguyen hue","pho di bo","walking street"],           type:"landmark", district:"Quận 1",           lat:10.7732,lng:106.7028,pop:90},
+  {name:"Hồ Con Rùa",                 aliases:["ho con rua","turtle lake"],                           type:"landmark", district:"Quận 3",           lat:10.7822,lng:106.6948,pop:85},
+  {name:"Landmark 81",                 aliases:["landmark","landmark81","vinhomes"],                   type:"landmark", district:"Bình Thạnh",       lat:10.7950,lng:106.7218,pop:92},
+  {name:"Sân bay Tân Sơn Nhất",        aliases:["tan son nhat","tsn","airport","san bay"],             type:"landmark", district:"Tân Bình",         lat:10.8188,lng:106.6520,pop:95},
+  {name:"Cầu Phú Mỹ",                 aliases:["phu my bridge","cau phu my"],                         type:"landmark", district:"Quận 7",           lat:10.7195,lng:106.7307,pop:78},
+  {name:"Bến xe Miền Đông",            aliases:["ben xe mien dong","mien dong","eastern bus"],         type:"landmark", district:"Bình Thạnh",       lat:10.8148,lng:106.7168,pop:85},
+  {name:"Bến xe Miền Tây",             aliases:["ben xe mien tay","mien tay","western bus"],           type:"landmark", district:"Bình Tân",         lat:10.7374,lng:106.6121,pop:84},
+  {name:"Công viên Đầm Sen",           aliases:["dam sen","dam sen park"],                             type:"landmark", district:"Quận 11",          lat:10.7639,lng:106.6282,pop:82},
+  {name:"Suối Tiên",                   aliases:["suoi tien","suoi tien park"],                         type:"landmark", district:"TP Thủ Đức",        lat:10.8645,lng:106.8169,pop:80},
+  {name:"Khu đô thị Him Lam",          aliases:["him lam","him lam city"],                             type:"landmark", district:"Quận 7",           lat:10.7316,lng:106.7012,pop:75},
+  // ── Khu vực / Địa danh dân gian ──
+  {name:"Khu Tây Hồ",                  aliases:["tay ho","khu tay ho"],                                type:"landmark", district:"Quận 3",           lat:10.7886,lng:106.6793,pop:72},
+  {name:"Ngã sáu Cộng Hòa",            aliases:["nga sau","nga sau cong hoa","6 cong hoa"],            type:"landmark", district:"Tân Bình",         lat:10.8054,lng:106.6547,pop:75},
+  {name:"Ngã tư Bình Phước",           aliases:["binh phuoc","nga tu binh phuoc"],                    type:"landmark", district:"Bình Thạnh",       lat:10.8437,lng:106.7063,pop:72},
+  {name:"Ngã tư An Sương",             aliases:["an suong","nga tu an suong"],                         type:"landmark", district:"Quận 12",          lat:10.8671,lng:106.6295,pop:75},
+  {name:"Ngã tư Hàng Xanh",            aliases:["hang xanh","nga tu hang xanh"],                      type:"landmark", district:"Bình Thạnh",       lat:10.8041,lng:106.7157,pop:78},
+  {name:"Vòng xoay Lăng Cha Cả",       aliases:["lang cha ca","vong xoay lang cha ca"],                type:"landmark", district:"Tân Bình",         lat:10.8032,lng:106.6630,pop:74},
+  {name:"KCN Tân Bình",                aliases:["kcn tan binh","tan binh industrial"],                 type:"landmark", district:"Tân Bình",         lat:10.8069,lng:106.6417,pop:70},
+  {name:"KCN Bình Chiểu",              aliases:["kcn binh chieu"],                                     type:"landmark", district:"TP Thủ Đức",        lat:10.8856,lng:106.7843,pop:65},
+];
+
+/* ── Build Trie + Inverted Index ─────────────────────────────────── */
+class TrieNode {
+  constructor() { this.ch = {}; this.refs = []; this.end = false; }
+}
+
+class Trie {
+  constructor() { this.root = new TrieNode(); this.sz = 0; }
+  insert(word, ref) {
+    let n = this.root;
+    for (const c of word) {
+      if (!n.ch[c]) { n.ch[c] = new TrieNode(); this.sz++; }
+      n = n.ch[c];
+      if (n.refs.length < 20) n.refs.push(ref); // limit per node
+    }
+    n.end = true;
+  }
+  prefix(pfx, lim = 15) {
+    let n = this.root;
+    for (const c of pfx) { if (!n.ch[c]) return []; n = n.ch[c]; }
+    const seen = new Set(), out = [];
+    for (const r of n.refs) {
+      const k = r.name || r.w || "";
+      if (!seen.has(k) && out.length < lim) { seen.add(k); out.push(r); }
+    }
+    return out;
+  }
+}
+
+const lmTrie  = new Trie(); // landmark trie
+const lmIndex = new Map();  // inverted index: token → Set<LM>
+
+for (const lm of LANDMARKS) {
+  const allNames = [lm.name, ...(lm.aliases || [])];
+  for (const nm of allNames) {
+    const k = toKey(nm);
+    lmTrie.insert(k, lm);
+    // inverted
+    for (const tok of tokenize(nm)) {
+      if (!lmIndex.has(tok)) lmIndex.set(tok, new Set());
+      lmIndex.get(tok).add(lm);
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 3 — LRU CACHE
+═══════════════════════════════════════════════════════════════════ */
+class LRU {
+  constructor(max) { this.max = max; this.m = new Map(); }
+  get(k) {
+    if (!this.m.has(k)) return null;
+    const v = this.m.get(k); this.m.delete(k); this.m.set(k, v); return v;
+  }
+  set(k, v) {
+    if (this.m.has(k)) this.m.delete(k);
+    else if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value);
+    this.m.set(k, v);
+  }
+  has(k) { return this.m.has(k); }
+}
+const cache = new LRU(CFG.CACHE_MAX);
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 4 — INTENT DETECTOR
+   Phân tích ngữ nghĩa query: đường / gia sư / địa điểm / gần tôi
+═══════════════════════════════════════════════════════════════════ */
+function detectIntent(raw) {
+  const q = noDia(raw);
+  const intent = {
+    type: "address",   // address | tutor | nearby | landmark
+    subject: null,     // môn học
+    gender: null,      // gioi tinh
+    nearQuery: false,  // "gần tôi" / "gần đây"
+    houseNum: null,
+  };
+
+  if (/g[aà]n (t[oô]i|d[aâ]y|[dđ][aâ]y)/i.test(q)) intent.nearQuery = true;
+  if (/gia s[uư]|thay|co giao|tutor/i.test(q))         intent.type = "tutor";
+  if (/landmark|vincom|aeon|lotte|truong|dai hoc|benh vien|cho |cau /i.test(q)) intent.type = "landmark";
+
+  // Môn học
+  const subjectMap = {
+    "toan":"Toán","ly":"Lý","hoa":"Hóa","van":"Văn","anh":"Tiếng Anh",
+    "su":"Sử","dia":"Địa","sinh":"Sinh","tin":"Tin học","ngu van":"Ngữ Văn",
+    "tieng anh":"Tiếng Anh","english":"Tiếng Anh","math":"Toán",
+    "physics":"Lý","chemistry":"Hóa",
+  };
+  for (const [k, v] of Object.entries(subjectMap)) {
+    if (q.includes(k)) { intent.subject = v; break; }
+  }
+
+  // Giới tính
+  if (/\b(nu|co giao|female|girl)\b/.test(q))  intent.gender = "female";
+  if (/\b(nam|thay|male|boy)\b/.test(q))        intent.gender = "male";
+
+  // Số nhà
+  const nm = raw.match(/^(\d{1,4}[a-zA-Z]{0,2}(?:\/\d{1,4})*)\s+/);
+  if (nm) intent.houseNum = nm[1];
+
+  return intent;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 5 — FUZZY MATCH (Levenshtein)
+═══════════════════════════════════════════════════════════════════ */
+function levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  if (m === 0) return n; if (n === 0) return m;
+  if (Math.abs(m - n) > 4) return 99; // early exit
+  const dp = Array.from({length: m + 1}, (_, i) => [i]);
+  for (let j = 1; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++)
+    for (let j = 1; j <= n; j++)
+      dp[i][j] = a[i-1] === b[j-1] ? dp[i-1][j-1]
+        : 1 + Math.min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]);
+  return dp[m][n];
+}
+
+function trigramSim(a, b) {
+  if (!a || !b || a.length < 2 || b.length < 2) return 0;
+  const tg = s => { const st = new Set(); const t = "  "+s+"  "; for (let i=0; i<t.length-2; i++) st.add(t.slice(i,i+3)); return st; };
+  const ta = tg(a), tb = tg(b); let inter = 0;
+  for (const t of ta) if (tb.has(t)) inter++;
+  return (2 * inter) / (ta.size + tb.size);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 6 — LOCAL LANDMARK SEARCH
+═══════════════════════════════════════════════════════════════════ */
+function searchLandmarks(raw) {
+  const qRaw  = noDia(raw);
+  const qExp  = expandAbbr(raw);
+  const qKey  = toKey(raw);
+  const qKeyE = toKey(qExp);
+  const qToks = tokenize(qExp);
+
+  const scores = new Map();
+
+  // Trie prefix search
+  for (const lm of lmTrie.prefix(qKey, 15))   scores.set(lm, (scores.get(lm)||0) + 0.9);
+  for (const lm of lmTrie.prefix(qKeyE, 15))  scores.set(lm, (scores.get(lm)||0) + 0.85);
+
+  // Inverted index — token overlap
+  for (const tok of qToks) {
+    const matches = lmIndex.get(tok) || new Set();
+    for (const lm of matches) scores.set(lm, (scores.get(lm)||0) + 0.6 / qToks.length);
+  }
+
+  // Fuzzy fallback — khi ít kết quả
+  if (scores.size < 3 && qKey.length > 2) {
+    for (const lm of LANDMARKS) {
+      if (scores.has(lm)) continue;
+      const targets = [lm.name, ...(lm.aliases||[])].map(toKey);
+      for (const t of targets) {
+        const sim = trigramSim(qKey, t);
+        if (sim > 0.35) { scores.set(lm, Math.max(scores.get(lm)||0, sim * 0.7)); break; }
+      }
+    }
+  }
+
+  return [...scores.entries()]
+    .filter(([,s]) => s > 0.3)
+    .sort((a, b) => {
+      const diff = b[1] - a[1];
+      return diff !== 0 ? diff : b[0].pop - a[0].pop;
+    })
+    .slice(0, 6)
+    .map(([lm, sc]) => lmToSugg(lm, sc, raw));
+}
+
+function lmToSugg(lm, score, query) {
+  const typeLabel = {
+    school: "Trường / Đại học", hospital: "Bệnh viện",
+    landmark: "Địa điểm", tutor: "Gia sư"
+  };
+  let dist = null;
+  if (S.classLoc) dist = haversine(S.classLoc.lat, S.classLoc.lng, lm.lat, lm.lng);
+
+  return {
+    type: lm.type, icon: typeIcon(lm.type),
+    main: lm.name, sub: lm.district + ", TP.HCM",
+    lat: lm.lat, lon: lm.lng,
+    score, pop: lm.pop || 50,
+    badge: typeLabel[lm.type] || "Địa điểm",
+    dist,
+  };
+}
+
+function typeIcon(t) {
+  return {school:"🎓", hospital:"🏥", landmark:"📍", tutor:"👨‍🏫"}[t] || "📍";
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 7 — NOMINATIM (OpenStreetMap) — "Học hết" TPHCM
+   
+   Đây là backbone chính — biết toàn bộ:
+   - 3000+ đường phố TPHCM
+   - Tất cả phường/quận/huyện
+   - Trường học, bệnh viện, địa điểm
+   - Địa chỉ số nhà cụ thể
+═══════════════════════════════════════════════════════════════════ */
+const NOM_HEADERS = { "User-Agent": "TutorMapHCM/7.0 (educational)" };
+
+async function callNominatim(query, parsed) {
+  const results = [];
+
+  // Chiến lược 1: Free text search — tự nhiên nhất
+  try {
+    const p1 = new URLSearchParams({
+      q: query + (query.toLowerCase().includes("hồ chí minh") || query.toLowerCase().includes("hcm") ? "" : ", Thành phố Hồ Chí Minh"),
+      format: "json", limit: "8", addressdetails: "1",
+      countrycodes: "vn", "accept-language": "vi",
+      viewbox: CFG.HCM_BBOX, bounded: "0",
+    });
+    const r1 = await fetch(CFG.NOM + "?" + p1, { headers: NOM_HEADERS });
+    if (r1.ok) {
+      const d1 = await r1.json();
+      results.push(...d1.filter(x => inHCM(+x.lat, +x.lon)));
+    }
+  } catch {}
+
+  // Chiến lược 2: Structured — khi có số nhà hoặc phường/quận rõ
+  if (parsed && (parsed.houseNum || parsed.wardHint || parsed.distHint)) {
+    try {
+      const p2 = new URLSearchParams({
+        format: "json", limit: "5", addressdetails: "1",
+        countrycodes: "vn", "accept-language": "vi",
+        viewbox: CFG.HCM_BBOX, bounded: "0",
+        city: "Hồ Chí Minh", country: "Vietnam",
+      });
+      const st = [parsed.houseNum, parsed.streetHint].filter(Boolean).join(" ");
+      if (st) p2.set("street", st);
+      if (parsed.wardHint) p2.set("suburb", parsed.wardHint);
+      if (parsed.distHint) p2.set("county", parsed.distHint.replace(/^(quận|huyện|thành phố)\s+/i, ""));
+      const r2 = await fetch(CFG.NOM + "?" + p2, { headers: NOM_HEADERS });
+      if (r2.ok) {
+        const d2 = await r2.json();
+        results.push(...d2.filter(x => inHCM(+x.lat, +x.lon)));
+      }
+    } catch {}
+  }
+
+  return results;
+}
+
+function nomToSugg(item, parsed) {
+  const a = item.address || {};
+  const num  = a.house_number || (parsed && parsed.houseNum) || "";
+  const road = a.road || a.pedestrian || a.footway || a.cycleway || "";
+  const ward = a.suburb || a.neighbourhood || a.quarter || a.village || "";
+  const dist = a.city_district || a.county || "";
+  const city = a.city || a.state_district || "TP.HCM";
+
+  const main = [num, road].filter(Boolean).join(" ").trim()
+    || item.display_name.split(",")[0].trim();
+  const sub  = [ward, dist, "TP.HCM"].filter(Boolean).join(", ");
+
+  const type = a.house_number ? "house"
+    : (a.amenity && /hospital|clinic/.test(a.amenity)) ? "hospital"
+    : (a.amenity && /school|university/.test(a.amenity)) ? "school"
+    : a.road ? "street" : "landmark";
+
+  const icon = {house:"🏠", street:"🛣️", hospital:"🏥", school:"🎓", landmark:"📍"}[type] || "📍";
+  const badge = {house:"Số nhà", street:"Đường phố", hospital:"Bệnh viện", school:"Trường học", landmark:"Địa điểm"}[type] || "Địa điểm";
+
+  let nomDist = null;
+  if (S.classLoc) nomDist = haversine(S.classLoc.lat, S.classLoc.lng, +item.lat, +item.lon);
+
+  return {
+    type, icon, main, sub, badge,
+    lat: +item.lat, lon: +item.lon,
+    score: +item.importance * 15 + (a.house_number ? 25 : 0) + (a.road ? 8 : 0),
+    pop: +item.importance * 100,
+    dist: nomDist,
+    isNom: true,
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 8 — QUERY PARSER
+═══════════════════════════════════════════════════════════════════ */
+function parseQuery(raw) {
+  const s = raw.trim();
+  const nm = s.match(/^(\d{1,4}[a-zA-Z]{0,2}(?:\/\d{1,4}[a-zA-Z]{0,2})*)\s*/);
+  const houseNum = nm ? nm[1] : "";
+  const rest = nm ? s.slice(nm[0].length).trim() : s;
+
+  let wardHint = "", distHint = "", streetHint = "";
+  const parts = rest.split(/[,;\n]+/);
+
+  parts.forEach((p, i) => {
+    const pk = toKey(p.trim());
+    const wm = p.match(/^(?:phường|phuong|ph\.?|p\.)\s*(.+)/i);
+    const dm = p.match(/^(?:quận|quan|q\.?|huyện|huyen|tp\.?\s*thủ\s*đức)\s*(.+)/i);
+    if (wm && !wardHint)  { wardHint = wm[1].trim(); return; }
+    if (dm && !distHint)  { distHint = dm[1].trim(); return; }
+    if (i === 0) streetHint = p.trim();
+  });
+
+  return { houseNum, streetHint, wardHint, distHint, raw: s };
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENGINE 9 — RANKING ENGINE
+   score = pop*0.25 + distance*0.25 + exact*0.20 + behavior*0.15 + freshness*0.15
+═══════════════════════════════════════════════════════════════════ */
+function rankResults(items, query) {
+  const qKey = toKey(query);
+  const behaviorData = S.behavior || {};
+  const maxDist = 15; // km normalize
+
+  return items.map(item => {
+    // Exact / prefix match
+    const itemKey = toKey(item.main || "");
+    let textScore = 0;
+    if (itemKey === qKey) textScore = 1.0;
+    else if (itemKey.startsWith(qKey)) textScore = 0.85;
+    else if (itemKey.includes(qKey))   textScore = 0.65;
+    else textScore = Math.max(0, trigramSim(qKey, itemKey) * 0.8);
+
+    // Geo score (gần classLoc thì ưu tiên)
+    let geoScore = 0.5;
+    if (S.classLoc && item.dist != null) {
+      geoScore = Math.max(0, 1 - item.dist / maxDist);
+    }
+
+    // Popularity
+    const popScore = Math.min(1, (item.pop || 50) / 100);
+
+    // User behavior
+    const behavKey = toKey(item.main || "");
+    const clicks = behaviorData[behavKey] || 0;
+    const behavScore = Math.min(1, clicks / 5);
+
+    // Nominatim vs local — slight bonus for local (faster, more reliable)
+    const localBonus = item.isNom ? 0 : 0.05;
+
+    const finalScore =
+      textScore * 0.25
+      + geoScore  * 0.25
+      + popScore  * 0.20
+      + behavScore* 0.15
+      + localBonus* 0.15;
+
+    return { ...item, _score: finalScore };
+  }).sort((a, b) => b._score - a._score);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   MAIN SEARCH ORCHESTRATOR
+═══════════════════════════════════════════════════════════════════ */
+let _debTimer = null;
+let _nomTimer  = null;
+
+function onInput(raw) {
+  raw = raw.trim();
+  if (!raw) { showHistory(); return; }
+  if (raw === S.lastQuery) return;
+  S.lastQuery = raw;
+
+  D.btnClear.style.display = "block";
+  D.box.classList.add("has-value");
+
+  // Clear previous timers
+  clearTimeout(_debTimer);
+  clearTimeout(_nomTimer);
+
+  _debTimer = setTimeout(() => runSearch(raw), CFG.DEBOUNCE);
+}
+
+async function runSearch(raw) {
+  const cacheKey = toKey(raw);
+
+  // ── Instant: từ cache ──
+  if (cache.has(cacheKey)) {
+    renderSugg(cache.get(cacheKey), raw);
+    return;
+  }
+
+  // ── Phase 1: Local results ngay lập tức (<2ms) ──
+  const localResults = buildLocalResults(raw);
+  if (localResults.length) renderSugg(localResults, raw);
+  else renderSkeleton();
+
+  // ── Phase 2: Nominatim sau debounce ──
+  _nomTimer = setTimeout(async () => {
+    setSpinner(true);
+    const parsed = parseQuery(raw);
+    const intent = detectIntent(raw);
+
+    // Gọi Nominatim với query đã mở rộng
+    const expandedQuery = expandAbbr(raw);
+    const nomRaw = await callNominatim(expandedQuery !== raw ? expandedQuery : raw, parsed);
+
+    const nomItems = nomRaw.map(n => nomToSugg(n, parsed));
+
+    // Merge: local + nominatim, dedup theo main
+    const merged = mergeResults(localResults, nomItems);
+    const ranked = rankResults(merged, raw);
+
+    // Chia nhóm và limit
+    const final = deduplicateAndLimit(ranked, 8);
+    cache.set(cacheKey, final);
+
+    renderSugg(final, raw);
+    setSpinner(false);
+  }, CFG.NOM_DELAY);
+}
+
+function buildLocalResults(raw) {
+  // Tìm trong landmark DB (instant)
+  const lmResults = searchLandmarks(raw);
+
+  // Gợi ý tutor phù hợp nếu có classLoc
+  const tutorResults = buildTutorSuggestions(raw);
+
+  // Tạo quick-action suggestions
+  const quickActions = buildQuickActions(raw);
+
+  return [...quickActions, ...lmResults, ...tutorResults];
+}
+
+function buildTutorSuggestions(raw) {
+  const intent = detectIntent(raw);
+  if (!S.tutors.length || !S.classLoc) return [];
+  // Chỉ show khi query có intent tutor hoặc có môn học
+  if (intent.type !== "tutor" && !intent.subject) return [];
+
+  const filtered = S.tutors.filter(t => {
+    if (intent.subject && !t.subject.toLowerCase().includes(intent.subject.toLowerCase())) return false;
+    if (intent.gender === "female" && !/(nữ|nu|cô|co giao|female)/i.test(t.name + " " + (t.note||""))) return false;
+    if (intent.gender === "male"   && !/(nam|thầy|thay|male)/i.test(t.name + " " + (t.note||"")))   return false;
+    return true;
+  }).map(t => ({
+    ...t,
+    _dist: t._dist || haversine(S.classLoc.lat, S.classLoc.lng, t.lat, t.lng)
+  })).sort((a, b) => a._dist - b._dist).slice(0, 3);
+
+  return filtered.map(t => ({
+    type: "tutor", icon: "👨‍🏫",
+    main: t.name,
+    sub:  `${t.subject} · ${t._dist?.toFixed(1)} km`,
+    lat: t.lat, lon: t.lng,
+    score: 0.9, pop: 80,
+    badge: "Gia sư",
+    tutorId: t.id,
+  }));
+}
+
+function buildQuickActions(raw) {
+  const q = noDia(raw);
+  const actions = [];
+  if (/g[aà]n (t[oô]i|d[aâ]y|đ[aâ]y)/i.test(q)) {
+    actions.push({
+      type: "near", icon: "📍",
+      main: "Gia sư gần vị trí của tôi",
+      sub: "Dùng GPS để tìm gia sư gần nhất",
+      lat: null, lon: null,
+      score: 1.5, pop: 100,
+      badge: "GPS",
+      action: "locate",
+    });
+  }
+  return actions;
+}
+
+function mergeResults(local, nominatim) {
+  const seen = new Set(local.map(x => toKey(x.main)));
+  const merged = [...local];
+  for (const n of nominatim) {
+    const k = toKey(n.main);
+    if (!seen.has(k)) { seen.add(k); merged.push(n); }
+  }
+  return merged;
+}
+
+function deduplicateAndLimit(ranked, limit) {
+  const seen = new Set();
+  return ranked.filter(r => {
+    const k = toKey(r.main);
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  }).slice(0, limit);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   RENDER
+═══════════════════════════════════════════════════════════════════ */
+let selectedIdx = -1;
+
+function renderSugg(items, query = "") {
+  if (!items?.length) {
+    D.sugg.innerHTML = `
+      <div class="sug-section">
+        <div class="sug-item">
+          <div class="sug-ico type-history">🔍</div>
+          <div class="sug-body">
+            <div class="sug-main" style="color:var(--mut)">Không tìm thấy kết quả</div>
+            <div class="sug-sub">Thử: số nhà + tên đường, tên trường, địa điểm nổi tiếng…</div>
+          </div>
+        </div>
+      </div>`;
+    D.sugg.style.display = "block";
+    return;
+  }
+
+  // Group by type
+  const houses    = items.filter(x => x.type === "house");
+  const streets   = items.filter(x => x.type === "street");
+  const schools   = items.filter(x => x.type === "school");
+  const hospitals = items.filter(x => x.type === "hospital");
+  const landmarks = items.filter(x => x.type === "landmark");
+  const tutors    = items.filter(x => x.type === "tutor");
+  const nears     = items.filter(x => x.type === "near");
+  const others    = items.filter(x => !["house","street","school","hospital","landmark","tutor","near"].includes(x.type));
+
+  const qNum = (query.match(/^\d+/) || [""])[0];
+  let html = "";
+  let idx  = 0;
+
+  const section = (label, arr) => {
+    if (!arr.length) return;
+    html += `<div class="sug-section">`;
+    if (label) html += `<div class="sug-label">${label}</div>`;
+    html += arr.map(r => itemHTML(r, idx++, qNum, query)).join("");
+    html += `</div>`;
+  };
+
+  // Intent chips — gợi ý tìm kiếm thông minh
+  if (query.length > 0) {
+    const chips = buildIntentChips(query);
+    if (chips.length) {
+      html += `<div class="intent-row">`;
+      html += chips.map(c => `<div class="intent-chip" onclick="fillSearch('${escH(c.q)}')">${c.icon} ${escH(c.label)}</div>`).join("");
+      html += `</div>`;
+    }
+  }
+
+  section(null, nears);
+  section("🏠 Địa chỉ cụ thể", houses);
+  section("🛣️ Đường phố", streets);
+  section("🎓 Trường học & Đại học", schools);
+  section("🏥 Bệnh viện", hospitals);
+  section("📍 Địa điểm nổi tiếng", landmarks);
+  section("👨‍🏫 Gia sư phù hợp", tutors);
+  section(null, others);
+
+  html += `<div class="sug-hint">
+    💡 <b>Mẹo:</b> Nhập tên đường, trường, BV, địa điểm — hệ thống biết hết TPHCM qua OpenStreetMap
+    <div class="sug-kbd"><kbd>↑↓</kbd> điều hướng &nbsp; <kbd>↵</kbd> chọn &nbsp; <kbd>Esc</kbd> đóng</div>
+  </div>`;
+
+  D.sugg.innerHTML = html;
+  D.sugg.style.display = "block";
+  selectedIdx = -1;
+}
+
+function buildIntentChips(query) {
+  const q = noDia(query);
+  const chips = [];
+
+  if (query.length > 2 && !/g[aà]n/.test(q)) {
+    chips.push({ icon: "📍", label: "Gần tôi", q: query + " gần tôi" });
+  }
+  if (!/gia s[uư]/.test(q) && S.tutors.length) {
+    chips.push({ icon: "👨‍🏫", label: "Gia sư", q: "gia sư " + query });
+  }
+  if (!/truong|dai hoc/.test(q)) {
+    chips.push({ icon: "🎓", label: "Trường gần đây", q: "trường " + query });
+  }
+
+  return chips.slice(0, 3);
+}
+
+function itemHTML(r, idx, qNum, query) {
+  // Highlight matching text
+  let mainHL = escH(r.main);
+  const qk = noDia(query).slice(0, 20);
+  const mk = noDia(r.main);
+  if (qNum && r.main.startsWith(qNum)) {
+    mainHL = `<mark>${escH(qNum)}</mark>${escH(r.main.slice(qNum.length))}`;
+  } else if (qk.length > 1) {
+    const pos = mk.indexOf(qk.slice(0, Math.min(qk.length, 10)));
+    if (pos >= 0) {
+      const len = Math.min(qk.length, 12);
+      mainHL = escH(r.main.slice(0, pos))
+        + `<mark>${escH(r.main.slice(pos, pos + len))}</mark>`
+        + escH(r.main.slice(pos + len));
+    }
+  }
+
+  const distHTML = r.dist != null
+    ? `<div class="sug-dist">${r.dist.toFixed(1)} km</div>` : "";
+  const pct = Math.round(Math.min(1, r._score || r.score || 0.5) * 100);
+  const badgeClass = "badge-" + (r.type || "landmark");
+
+  const la = (r.lat  || 0).toFixed(6);
+  const lo = (r.lon  || 0).toFixed(6);
+  const mE = encodeURIComponent(r.main);
+  const sE = encodeURIComponent(r.sub || "");
+
+  const clickFn = r.action === "locate"
+    ? `onclick="doLocate()"`
+    : r.tutorId
+      ? `onclick="selectTutor('${r.tutorId}',true)"`
+      : `onclick="pickAddr(${la},${lo},'${mE}','${sE}')"`;
+
+  return `<div class="sug-item" data-idx="${idx}" tabindex="0" role="option"
+    ${clickFn}
+    onkeydown="handleItemKey(event,${la},${lo},'${mE}','${sE}')">
+    <div class="sug-ico type-${r.type || 'landmark'}">${r.icon || "📍"}</div>
+    <div class="sug-body">
+      <div class="sug-main">${mainHL}</div>
+      <div class="sug-sub">${escH(r.sub || "")}</div>
+    </div>
+    <div class="sug-right">
+      <span class="sug-badge ${badgeClass}">${r.badge || ""}</span>
+      ${distHTML}
+      <div class="score-bar"><div class="score-fill" style="width:${pct}%"></div></div>
+    </div>
+  </div>`;
+}
+
+function renderSkeleton() {
+  D.sugg.innerHTML = Array(4).fill(`
+    <div class="skel-item">
+      <div class="skel-circle"></div>
+      <div class="skel-lines">
+        <div class="skel-line"></div>
+        <div class="skel-line short"></div>
+      </div>
+    </div>`).join("");
+  D.sugg.style.display = "block";
+}
+
+// Keyboard nav
+D.sugg.addEventListener("keydown", e => {
+  const items = D.sugg.querySelectorAll(".sug-item");
+  if (!items.length) return;
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    selectedIdx = Math.min(selectedIdx + 1, items.length - 1);
+    items.forEach((el, i) => el.classList.toggle("kbd-focus", i === selectedIdx));
+    items[selectedIdx]?.scrollIntoView({ block: "nearest" });
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    selectedIdx = Math.max(selectedIdx - 1, 0);
+    items.forEach((el, i) => el.classList.toggle("kbd-focus", i === selectedIdx));
+  } else if (e.key === "Enter" && selectedIdx >= 0) {
+    items[selectedIdx]?.click();
+  }
+});
+
+window.handleItemKey = (e, la, lo, mE, sE) => {
+  if (e.key === "Enter") pickAddr(la, lo, mE, sE);
+};
+
+window.fillSearch = (q) => {
+  D.inp.value = q; D.inp.focus();
+  onInput(q);
+};
+
+window.doLocate = () => D.btnLocate.click();
+
+/* ═══════════════════════════════════════════════════════════════════
+   HISTORY & BEHAVIOR
+═══════════════════════════════════════════════════════════════════ */
+function getHistory() { try { return JSON.parse(localStorage.getItem(CFG.HIST_KEY)) || []; } catch { return []; } }
+function saveHistory(item) {
+  let h = getHistory().filter(x => !(Math.abs(x.lat-item.lat)<.001 && Math.abs((x.lon||x.lng)-item.lon)<.001));
+  h.unshift({ ...item, ts: Date.now() }); h = h.slice(0, CFG.MAX_HIST);
+  try { localStorage.setItem(CFG.HIST_KEY, JSON.stringify(h)); } catch {}
+}
+function saveBehavior(key) {
+  S.behavior[key] = (S.behavior[key] || 0) + 1;
+  try { localStorage.setItem(CFG.BEHAV_KEY, JSON.stringify(S.behavior)); } catch {}
+}
+function loadBehavior() {
+  try { S.behavior = JSON.parse(localStorage.getItem(CFG.BEHAV_KEY)) || {}; } catch { S.behavior = {}; }
+}
+function timeAgo(ts) {
+  const d = Math.floor((Date.now() - ts) / 60000);
+  if (d < 1) return "vừa xong"; if (d < 60) return d+"p";
+  if (d < 1440) return Math.floor(d/60)+"h"; return Math.floor(d/1440)+"d";
+}
+
+function showHistory() {
+  const h = getHistory();
+  if (!h.length) { D.sugg.style.display = "none"; return; }
+  D.sugg.innerHTML = `
+    <div class="sug-section">
+      <div class="sug-label">
+        <span>Tìm kiếm gần đây</span>
+        <button onclick="clearHist()" style="background:none;border:none;font-size:10px;color:#999;cursor:pointer;padding:0 14px 0 0">Xóa tất cả</button>
+      </div>
+      ${h.map(it => `
+        <div class="sug-item" tabindex="0"
+          onclick="pickAddr(${it.lat},${it.lon||it.lng||0},'${encodeURIComponent(it.main||"")}','${encodeURIComponent(it.sub||"")}')">
+          <div class="sug-ico type-history">🕐</div>
+          <div class="sug-body">
+            <div class="sug-main">${escH(it.main||"")}</div>
+            <div class="sug-sub">${escH(it.sub||"")}</div>
+          </div>
+          <div class="sug-right"><div class="sug-dist">${timeAgo(it.ts)}</div></div>
+        </div>`).join("")}
+    </div>
+    <div class="sug-hint">💡 Nhập địa chỉ, tên đường, trường học, bệnh viện, địa điểm TPHCM…</div>`;
+  D.sugg.style.display = "block";
+}
+
+window.clearHist = () => { try { localStorage.removeItem(CFG.HIST_KEY); } catch {} hideSugg(); };
+function hideSugg() { D.sugg.style.display = "none"; selectedIdx = -1; }
+function setSpinner(on) { D.spinner.classList.toggle("on", on); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ADDRESS PICKER
+═══════════════════════════════════════════════════════════════════ */
+let classMarker = null;
+
+window.pickAddr = function(lat, lon, mainEnc, subEnc) {
+  const main = decodeURIComponent(mainEnc || "");
+  const sub  = decodeURIComponent(subEnc  || "");
+  const label = [main, sub].filter(Boolean).join(", ");
+
+  S.classLoc = { lat: +lat, lng: +lon, label };
+  saveHistory({ lat: +lat, lon: +lon, main, sub });
+  saveBehavior(toKey(main));
+
+  D.inp.value = main;
+  D.btnClear.style.display = "block";
+  D.box.classList.add("has-value");
+  hideSugg();
+
+  if (classMarker) map.removeLayer(classMarker);
+  classMarker = L.marker([lat, lon], {
+    icon: L.divIcon({
+      html: `<div class="m-wrap class-pulse"><div class="m-pin cp"></div></div>`,
+      className: "", iconSize: [30,30], iconAnchor: [15,30],
+    })
+  }).bindPopup(`<div style="padding:10px 14px;font-family:var(--font);font-size:13px">
+    <b>📚 Địa chỉ lớp học</b><br>
+    <span style="color:var(--mut);font-size:12px">${escH(label)}</span>
+  </div>`, { closeButton: false }).addTo(map);
+  classMarker.openPopup();
+  map.flyTo([lat, lon], 16, { duration: .9 });
+  calcDists();
+  toast("📍 " + main);
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   VOICE SEARCH
+═══════════════════════════════════════════════════════════════════ */
+let recognition = null;
+function initVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { D.btnVoice.style.display = "none"; return; }
+  recognition = new SR();
+  recognition.lang = "vi-VN";
+  recognition.interimResults = true;
+  recognition.onresult = e => {
+    const t = [...e.results].map(r => r[0].transcript).join("");
+    D.inp.value = t; onInput(t);
+  };
+  recognition.onend = () => { D.btnVoice.classList.remove("listening"); };
+}
+
+D.btnVoice.addEventListener("click", () => {
+  if (!recognition) { toast("Trình duyệt không hỗ trợ voice search"); return; }
+  if (D.btnVoice.classList.contains("listening")) {
+    recognition.stop();
+  } else {
+    recognition.start();
+    D.btnVoice.classList.add("listening");
+    toast("🎙️ Đang lắng nghe…");
+  }
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   MAP & TUTOR LOGIC (giữ nguyên từ v5)
+═══════════════════════════════════════════════════════════════════ */
+function haversine(la1,ln1,la2,ln2){
+  const R=6371,r=Math.PI/180;
+  const a=Math.sin((la2-la1)*r/2)**2+Math.cos(la1*r)*Math.cos(la2*r)*Math.sin((ln2-ln1)*r/2)**2;
+  return R*2*Math.asin(Math.sqrt(a));
+}
+function inHCM(lat,lon){return lat>=10.2&&lat<=11.4&&lon>=106.3&&lon<=107.2}
+function initials(n){return(n||"?").trim().split(/\s+/).map(w=>w[0]).slice(-2).join("").toUpperCase()||"?"}
+function toast(msg,ms=2800){D.toast.textContent=msg;D.toast.classList.add("show");setTimeout(()=>D.toast.classList.remove("show"),ms)}
+function setLoad(on,txt){D.loading.style.display=on?"grid":"none";if(txt)D.loadTxt.textContent=txt}
+function escH(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+
+const map = L.map("map",{center:CFG.CENTER,zoom:CFG.ZOOM,zoomControl:false});
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+  attribution:'© <a href="https://www.openstreetmap.org">OpenStreetMap</a>',maxZoom:19
+}).addTo(map);
+L.control.zoom({position:"bottomright"}).addTo(map);
+const clusters = L.markerClusterGroup({
+  maxClusterRadius:50,showCoverageOnHover:false,
+  iconCreateFunction:c=>L.divIcon({html:`<div class="cl-icon">${c.getChildCount()}</div>`,className:"",iconSize:[36,36]})
+});
+map.addLayer(clusters);
+
+function calcDists(){
+  if(!S.classLoc)return;
+  const{lat:cl,lng:cn}=S.classLoc;
+  S.tutors.forEach(t=>{t._dist=haversine(cl,cn,t.lat,t.lng);t._time=Math.round(t._dist/0.35)});
+  D.sortSel.value="dist"; renderSidebar(); renderMarkers();
+}
+
+function parseCSV(text){
+  const rows=[];let row=[],cur="",inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i],n=text[i+1];
+    if(c==='"'){if(inQ&&n==='"'){cur+='"';i++}else inQ=!inQ;}
+    else if(c===','&&!inQ){row.push(cur.trim());cur="";}
+    else if((c==='\n'||c==='\r')&&!inQ){
+      if(c==='\r'&&n==='\n')i++;
+      row.push(cur.trim());if(row.some(v=>v!==""))rows.push(row);
+      row=[];cur="";
+    }else cur+=c;
+  }
+  if(cur!=""||row.length){row.push(cur.trim());if(row.some(v=>v!==""))rows.push(row);}
+  return rows;
+}
+
+function detectCols(headers){
+  const h=headers.map(x=>noDia(x.toLowerCase().trim().replace(/\s+/g,"")));
+  const find=(...kws)=>{for(const kw of kws){const i=h.findIndex(x=>x===kw||x.includes(kw)||kw.includes(x));if(i>=0)return i;}return -1;};
+  return{
+    id:find("id","stt","so","maso"),
+    name:find("name","ten","hoten","hovaten","fullname","nguoi","giasu"),
+    subject:find("subject","mon","monhoc","chuyen","chuyenmon","day"),
+    lat:find("lat","latitude","vido","vi_do","y"),
+    lng:find("lng","lon","longitude","kinhdo","kinh_do","x"),
+    phone:find("phone","sdt","dienthoai","tel","mobile","lienhe"),
+    note:find("note","ghichu","ghi","nhan","mota"),
+    address:find("address","diachi","dia_chi","dc"),
+  };
+}
+
+async function loadTutors(){
+  setLoad(true,"Đang tải dữ liệu gia sư…");
+  D.tutorList.innerHTML=Array(8).fill(`<div class="t-skel"></div>`).join("");
+  try{
+    const res=await fetch(CFG.CSV_URL+"&nc="+Date.now());
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    const text=await res.text();
+    if(!text.trim())throw new Error("Sheet trống");
+    const rows=parseCSV(text);
+    if(rows.length<2)throw new Error("Không có dữ liệu");
+    const headers=rows[0],cols=detectCols(headers);
+    if(cols.lat<0||cols.lng<0)throw new Error("Không tìm thấy cột lat/lng!");
+    if(cols.name<0)throw new Error("Không tìm thấy cột tên gia sư!");
+    S.tutors=[];let skip=0;
+    rows.slice(1).forEach((row,i)=>{
+      const lat=parseFloat(row[cols.lat]),lng=parseFloat(row[cols.lng]);
+      if(isNaN(lat)||isNaN(lng)||lat<8||lat>24||lng<102||lng>110){skip++;return;}
+      S.tutors.push({
+        id:    cols.id>=0?(row[cols.id]||String(i+1)):String(i+1),
+        name:  cols.name>=0?(row[cols.name]||"Gia sư "+(i+1)):"Gia sư "+(i+1),
+        subject:cols.subject>=0?(row[cols.subject]||"—"):"—",
+        lat,lng,
+        phone: cols.phone>=0?(row[cols.phone]||""):"",
+        note:  cols.note>=0?(row[cols.note]||""):"",
+        address:cols.address>=0?(row[cols.address]||""):"",
+      });
+    });
+    if(!S.tutors.length)throw new Error("Không có gia sư hợp lệ");
+    buildChips();S.filtered=[...S.tutors];
+    renderMarkers();renderSidebar();setLoad(false);
+    toast(`✅ ${S.tutors.length} gia sư`+(skip?` (bỏ ${skip})`:""));
+    if(S.tutors.length){
+      const lats=S.tutors.map(t=>t.lat),lngs=S.tutors.map(t=>t.lng);
+      map.fitBounds([[Math.min(...lats),Math.min(...lngs)],[Math.max(...lats),Math.max(...lngs)]],{padding:[40,40]});
+    }
+  }catch(err){
+    setLoad(false);
+    D.tutorList.innerHTML=`<div style="padding:20px 16px;font-size:13px;line-height:1.7">
+      <div style="color:var(--red);font-weight:700;margin-bottom:8px">❌ ${escH(err.message)}</div>
+      <button onclick="loadTutors()" style="width:100%;padding:8px;background:var(--g);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">🔄 Thử lại</button>
+    </div>`;
+    toast("❌ "+err.message.slice(0,40));
+  }
+}
+
+function buildChips(){
+  const subjs=[...new Set(S.tutors.map(t=>t.subject.split(/[-–\/,]/)[0].trim()).filter(Boolean))].slice(0,7);
+  D.chipWrap.innerHTML=`<button class="chip on" data-s="all">Tất cả</button>`
+    +subjs.map(s=>`<button class="chip" data-s="${escH(s)}">${escH(s)}</button>`).join("");
+  D.chipWrap.querySelectorAll(".chip").forEach(c=>c.addEventListener("click",()=>filterSubj(c.dataset.s)));
+}
+function mkIcon(active=false){
+  return L.divIcon({html:`<div class="m-wrap${active?" sel":""}"><div class="m-pin tp"></div></div>`,className:"",iconSize:[30,30],iconAnchor:[15,30],popupAnchor:[0,-32]});
+}
+function renderMarkers(){
+  clusters.clearLayers(); S.markerMap={};
+  S.filtered.forEach(t=>{
+    const m=L.marker([t.lat,t.lng],{icon:mkIcon(t.id===S.activeId),draggable:S.editMode});
+    m.bindPopup(buildPop(t),{maxWidth:280,closeButton:true});
+    m.on("click",()=>selectTutor(t.id,false));
+    m.on("dragend",e=>{
+      const{lat,lng}=e.target.getLatLng();
+      t.lat=lat;t.lng=lng;m.setPopupContent(buildPop(t));
+      if(S.classLoc)calcDists(); toast("📌 Vị trí đã cập nhật");
+    });
+    clusters.addLayer(m); S.markerMap[t.id]=m;
+  });
+}
+function buildPop(t){
+  const dist=t._dist!=null?t._dist.toFixed(1)+" km":"—";
+  const time=t._time!=null?t._time+" phút":"—";
+  return `<div class="pop">
+    <div class="pop-head"><div class="pop-av">${initials(t.name)}</div><div><div class="pop-name">${escH(t.name)}</div><div class="pop-subj">${escH(t.subject)}</div></div></div>
+    <div class="pop-rows">
+      ${t.phone?`<div class="pop-row"><span class="lbl">📞</span><span class="val">${escH(t.phone)}</span></div>`:""}
+      ${t.address?`<div class="pop-row"><span class="lbl">📍</span><span class="val" style="font-size:11px">${escH(t.address)}</span></div>`:""}
+    </div>
+    <div class="pop-stats">
+      <div class="pop-stat"><div class="pop-val">${dist}</div><div class="pop-lbl">Khoảng cách</div></div>
+      <div class="pop-stat"><div class="pop-val">${time}</div><div class="pop-lbl">Thời gian</div></div>
+    </div>
+    <div class="pop-btns">
+      <button class="btn-pop p" onclick="showRoute('${t.id}')">🗺 Xem đường</button>
+      ${t.phone?`<button class="btn-pop s" onclick="callT('${escH(t.phone)}')">📞 Liên hệ</button>`:""}
+    </div>
+  </div>`;
+}
+function renderSidebar(){
+  const arr=getSorted();
+  D.countBadge.textContent=arr.length;
+  if(!arr.length){D.tutorList.innerHTML=`<div style="text-align:center;color:var(--mut);padding:40px 16px;font-size:13px">Không tìm thấy gia sư 😕</div>`;return}
+  D.tutorList.innerHTML=arr.map(t=>`
+    <div class="t-card${t.id===S.activeId?" active":""}" data-id="${t.id}" onclick="selectTutor('${t.id}',true)">
+      <div class="t-av">${initials(t.name)}</div>
+      <div class="t-info">
+        <div class="t-name">${escH(t.name)}</div>
+        <div class="t-subj">${escH(t.subject)}</div>
+        <span class="t-tag">${escH(t.subject.split(/[-–\/,]/)[0].trim()||t.subject)}</span>
+      </div>
+      <div class="t-right">
+        ${t._dist!=null?`<div class="t-dist">${t._dist.toFixed(1)} km</div>`:""}
+        ${t._time!=null?`<div class="t-time">${t._time} phút</div>`:""}
+        <button class="btn-rsm" onclick="event.stopPropagation();showRoute('${t.id}')">🗺 Đường đi</button>
+      </div>
+    </div>`).join("");
+}
+function getSorted(){
+  const a=[...S.filtered];
+  if(D.sortSel.value==="dist"&&S.classLoc) a.sort((x,y)=>(x._dist??99999)-(y._dist??99999));
+  else if(D.sortSel.value==="name") a.sort((x,y)=>x.name.localeCompare(y.name,"vi"));
+  return a;
+}
+window.selectTutor=function(id,flyTo=true){
+  S.activeId=id;
+  const t=S.tutors.find(x=>x.id==id);if(!t)return;
+  Object.entries(S.markerMap).forEach(([mid,m])=>m.setIcon(mkIcon(mid==id)));
+  const m=S.markerMap[id];
+  if(m){if(flyTo)map.flyTo([t.lat,t.lng],15,{duration:.7});m.openPopup();}
+  renderSidebar();
+  setTimeout(()=>{const c=D.tutorList.querySelector(`[data-id="${id}"]`);if(c)c.scrollIntoView({behavior:"smooth",block:"nearest"})},100);
+  if(S.classLoc)showRoute(id);
+};
+window.showRoute=async function(id){
+  const t=S.tutors.find(x=>x.id==id);
+  if(!t||!S.classLoc){toast("⚠️ Hãy nhập địa chỉ lớp học trước!");return}
+  if(S.routeLayer){map.removeLayer(S.routeLayer);S.routeLayer=null}
+  if(S.routeDeco){map.removeLayer(S.routeDeco);S.routeDeco=null}
+  const{lat:cl,lng:cn}=S.classLoc;
+  const ck=`${cl.toFixed(5)},${cn.toFixed(5)}|${t.lat.toFixed(5)},${t.lng.toFixed(5)}`;
+  let rd=((window._rCache=window._rCache||{}))[ck];
+  if(!rd){
+    try{
+      const j=await fetch(`${CFG.OSRM}/${cn},${cl};${t.lng},${t.lat}?overview=full&geometries=geojson`,{signal:AbortSignal.timeout(8000)}).then(r=>r.json());
+      if(j.code!=="Ok")throw 0;
+      const ro=j.routes[0];
+      rd={geo:ro.geometry,dist:(ro.distance/1000).toFixed(2),time:Math.ceil(ro.duration/60)};
+    }catch{
+      const d=haversine(cl,cn,t.lat,t.lng);
+      rd={geo:null,dist:d.toFixed(2),time:Math.round(d/0.3)};
+      toast("⚠️ Dùng khoảng cách đường chim bay");
+    }
+    window._rCache[ck]=rd;
+  }
+  if(rd.geo){
+    S.routeDeco=L.geoJSON(rd.geo,{style:{color:"#1565C0",weight:9,opacity:.22,lineCap:"round"}}).addTo(map);
+    S.routeLayer=L.geoJSON(rd.geo,{style:{color:"#2196F3",weight:5,opacity:.9,lineCap:"round"}}).addTo(map);
+    map.fitBounds(S.routeLayer.getBounds(),{padding:[70,70],maxZoom:16});
+  }
+  t._dist=parseFloat(rd.dist);t._time=rd.time;
+  const m=S.markerMap[id];if(m)m.setPopupContent(buildPop(t));
+  D.rpAv.textContent=initials(t.name);
+  D.rpName.textContent=t.name; D.rpSubj.textContent=t.subject;
+  D.rpDist.textContent=rd.dist+" km"; D.rpTime.textContent=rd.time+" phút";
+  D.routePanel.classList.add("show"); renderSidebar();
+};
+function filterSubj(s){
+  D.chipWrap.querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",c.dataset.s===s));
+  S.filtered=s==="all"?[...S.tutors]:S.tutors.filter(t=>t.subject.toLowerCase().includes(s.toLowerCase()));
+  if(S.classLoc)calcDists(); else{renderMarkers();renderSidebar();}
+}
+window.callT=p=>{if(p)window.location.href="tel:"+p;else toast("Không có số điện thoại")};
+
+/* ═══════════════════════════════════════════════════════════════════
+   EVENT LISTENERS
+═══════════════════════════════════════════════════════════════════ */
+D.inp.addEventListener("focus", () => { if (!D.inp.value.trim()) showHistory(); });
+D.inp.addEventListener("input", e => onInput(e.target.value));
+D.inp.addEventListener("paste", e => setTimeout(() => onInput(D.inp.value), 60));
+D.inp.addEventListener("keydown", e => {
+  if (e.key === "Escape") { hideSugg(); D.inp.blur(); }
+  if (e.key === "ArrowDown") { D.sugg.querySelector(".sug-item")?.focus(); }
+  if (e.key === "Enter" && D.inp.value.trim().length > 2) {
+    const ck = toKey(D.inp.value.trim());
+    const cached = cache.get(ck);
+    if (cached?.length) {
+      const r = cached[0];
+      if (r.action === "locate") doLocate();
+      else pickAddr(r.lat, r.lon, encodeURIComponent(r.main), encodeURIComponent(r.sub||""));
+    }
+  }
+});
+
+document.addEventListener("click", e => {
+  if (!e.target.closest(".search-wrap")) hideSugg();
+});
+
+D.btnClear.addEventListener("click", () => {
+  D.inp.value = ""; D.btnClear.style.display = "none";
+  D.box.classList.remove("has-value"); hideSugg();
+  if (classMarker) { map.removeLayer(classMarker); classMarker = null; }
+  S.classLoc = null; S.lastQuery = "";
+  S.tutors.forEach(t => { delete t._dist; delete t._time; });
+  renderSidebar();
+});
+
+D.sortSel.addEventListener("change", renderSidebar);
+
+D.btnCloseRoute.addEventListener("click", () => {
+  D.routePanel.classList.remove("show");
+  if (S.routeLayer) { map.removeLayer(S.routeLayer); S.routeLayer = null; }
+  if (S.routeDeco) { map.removeLayer(S.routeDeco); S.routeDeco = null; }
+});
+
+D.btnLocate.addEventListener("click", () => {
+  if (!navigator.geolocation) { toast("Trình duyệt không hỗ trợ định vị"); return; }
+  navigator.geolocation.getCurrentPosition(
+    p => pickAddr(p.coords.latitude, p.coords.longitude,
+      encodeURIComponent("📍 Vị trí của tôi"), encodeURIComponent("")),
+    () => toast("❌ Không lấy được vị trí"),
+  );
+});
+
+D.btnEdit.addEventListener("click", () => {
+  S.editMode = !S.editMode;
+  D.btnEdit.classList.toggle("active", S.editMode);
+  renderMarkers();
+  toast(S.editMode ? "✏️ Kéo marker để cập nhật vị trí" : "✏️ Chế độ kéo TẮT");
+});
+
+D.btnRefresh.addEventListener("click", () => { S.tutors = []; S.filtered = []; loadTutors(); });
+
+D.sbToggle.addEventListener("click", () => {
+  D.sidebar.classList.toggle("collapsed");
+  D.sbToggle.textContent = D.sidebar.classList.contains("collapsed") ? "›" : "‹";
+  setTimeout(() => map.invalidateSize(), 320);
+});
+
+D.btnMob.addEventListener("click", () => D.sidebar.classList.toggle("open"));
+
+/* ── Bootstrap ──────────────────────────────────────────────────── */
+loadBehavior();
+initVoice();
+loadTutors();
+</script>
+</body>
+</html>
